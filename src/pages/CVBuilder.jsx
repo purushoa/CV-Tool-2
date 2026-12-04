@@ -45,34 +45,112 @@ export default function Builder() {
     cvs,
     createCV,
     updateCV,
+    cvLoading,
+    cvError,
+    loadCVs,
+    saveCV,
+    recoverableDrafts,
+    saveStates,
     setToast
   } = useStore();
 
   const [step, setStep] = useState(0);
   const [previewOpen, setPreviewOpen] = useState(false);
 
+  const [creating, setCreating] = useState(false);
+  const [creationError, setCreationError] = useState("");
+  const creationRef = useRef(null);
+
   const cv = cvs.find(x => x.id === id);
 
   useEffect(() => {
-    if (id === "new") {
-      const newId = createCV();
 
-      const template = new URLSearchParams(
-        window.location.search
-      ).get("template");
-
-      if (templates.some(x => x.id === template)) {
-        updateCV(newId, c => ({
-          ...c,
-          template
-        }));
-      }
-
-      nav(`/builder/${newId}`, {
-        replace: true
-      });
+    if (id !== "new") {
+      setCreating(false);
+      creationRef.current = null;
+      setCreationError("");
+      return;
     }
-  }, [id]);
+
+    if (cvLoading || cvError) return;
+
+    let active = true;
+
+    setCreating(true);
+    setCreationError("");
+
+    const template = new URLSearchParams(
+      window.location.search
+    ).get("template");
+
+    if (!creationRef.current) {
+      creationRef.current = createCV({ template });
+    }
+
+    creationRef.current
+      .then(newId => {
+        if (active) {
+          nav(`/builder/${newId}`, {
+            replace: true
+          });
+        }
+      })
+      .catch(error => {
+        if (active) {
+          setCreationError(
+            error.message || "Unable to create CV."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setCreating(false);
+      });
+
+    return () => {
+      active = false;
+    };
+
+  }, [id, cvLoading, cvError]);
+
+  if (cvLoading || creating || (id === "new" && !creationError && !cvError)) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4">
+        <h1 className="text-xl font-bold">
+          {id === "new" ? "Creating your CV..." : "Loading your CV..."}
+        </h1>
+        <p className="text-sm text-slate-500">
+          Connecting to your CV database.
+        </p>
+      </div>
+    );
+  }
+
+  if (cvError || creationError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6">
+        <h1 className="text-xl font-bold text-red-600">
+          Unable to open CV
+        </h1>
+
+        <p role="alert" className="text-sm text-slate-500">
+          {cvError || creationError}
+        </p>
+
+        {cvError && (
+          <button
+            className="btn-primary"
+            onClick={loadCVs}
+          >
+            Try again
+          </button>
+        )}
+
+        <Link className="btn-outline" to="/dashboard">
+          Back to dashboard
+        </Link>
+      </div>
+    );
+  }
 
   if (!cv) {
     return (
@@ -89,6 +167,38 @@ export default function Builder() {
         </Link>
       </div>
     );
+  }
+
+  const hasRecoveryDraft = recoverableDrafts.some(
+    draft => String(draft.id) === String(cv.id)
+  );
+
+  const saveStatus = hasRecoveryDraft
+    ? "recovery"
+    : saveStates[cv.id] || "saved";
+
+  const saveLabels = {
+    saved: "Saved to database",
+    recovery: "Recover unsaved draft from My CVs",
+    saving: "Saving changes...",
+    unsaved: "Unsaved changes",
+    error: "Save failed"
+  };
+
+  async function handleManualSave() {
+    if (hasRecoveryDraft) {
+      setToast("Recover or discard the unsaved draft from My CVs first.");
+      return;
+    }
+
+    try {
+      await saveCV(cv.id);
+      setToast("CV saved successfully");
+    } catch (error) {
+      setToast(
+        error.message || "Unable to save CV."
+      );
+    }
   }
 
   const patch = fn => updateCV(cv.id, fn);
@@ -172,13 +282,39 @@ export default function Builder() {
               {cv.name}
             </p>
 
-            <p className="mt-1 flex items-center justify-center gap-1 text-xs text-emerald-600">
-              <CheckCircle2 size={13} />
-              Saved in browser
+            <p
+              role="status"
+              className={`mt-1 flex items-center justify-center gap-1 text-xs ${
+                saveStatus === "saved"
+                  ? "text-emerald-600"
+                  : saveStatus === "error"
+                    ? "text-red-600"
+                    : saveStatus === "saving"
+                      ? "text-blue-600"
+                      : "text-amber-600"
+              }`}
+            >
+              {saveStatus === "saved" && (
+                <CheckCircle2 size={13} />
+              )}
+              {saveLabels[saveStatus]}
             </p>
           </div>
 
           <div className="flex gap-2">
+
+            <button
+              className="btn-outline px-3 py-2 text-sm disabled:opacity-50"
+              onClick={handleManualSave}
+              disabled={saveStatus === "saving" || hasRecoveryDraft}
+            >
+              {saveStatus === "saving"
+                ? "Saving..."
+                : saveStatus === "error"
+                  ? "Retry save"
+                  : "Save"}
+            </button>
+
             <button
               className="btn-outline px-3 py-2 text-sm lg:hidden"
               onClick={() =>
@@ -342,12 +478,25 @@ export default function Builder() {
 
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       className="hidden"
                       onChange={e => {
                         const f = e.target.files?.[0];
 
                         if (!f) return;
+
+                        e.target.value = "";
+
+                        if (![
+                          "image/jpeg",
+                          "image/png",
+                          "image/webp"
+                        ].includes(f.type)) {
+                          setToast(
+                            "Please choose a JPEG, PNG or WebP image."
+                          );
+                          return;
+                        }
 
                         if (f.size > 2 * 1024 * 1024) {
                           setToast(
@@ -360,6 +509,10 @@ export default function Builder() {
 
                         reader.onload = () =>
                           field("photo", reader.result);
+
+                        reader.onerror = () => {
+                          setToast("Unable to read the selected photo.");
+                        };
 
                         reader.readAsDataURL(f);
                       }}
