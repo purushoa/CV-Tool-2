@@ -9,7 +9,8 @@ def get_db_connection():
         port=3306,
         user="cv_backend",
         password=os.environ["CV_DB_PASSWORD"],
-        database="CV_Tool"
+        database="CV_Tool",
+        time_zone="+00:00"
     )
 
 

@@ -1,4 +1,5 @@
 import os
+import json
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -50,6 +51,8 @@ PHOTO_DIRECTORY = Path(__file__).resolve().parent / "uploads" / "profile_photos"
 PHOTO_DIRECTORY.mkdir(parents=True, exist_ok=True)
 
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
+MAX_CV_DATA_BYTES = 4 * 1024 * 1024
+
 app.config["MAX_CONTENT_LENGTH"] = MAX_PHOTO_BYTES + 1024 * 1024
 
 
@@ -1609,6 +1612,126 @@ def delete_certificate(item_id):
 
 # CV Selection Configuration
 
+# CV Editor Data Validation
+
+def validate_editor_data(data):
+    if not isinstance(data, dict):
+        return "Editor data must be an object"
+
+    text_fields = {
+        "name": 100,
+        "template": 50,
+        "accent": 30,
+        "font": 50,
+    }
+
+    for field, limit in text_fields.items():
+        value = data.get(field)
+
+        if not isinstance(value, str):
+            return f"{field} must be a string"
+
+        if len(value) > limit:
+            return f"{field} exceeds the maximum length"
+
+    if not isinstance(data.get("personal"), dict):
+        return "Personal information must be an object"
+
+    personal = data["personal"]
+
+    for field in [
+        "fullName", "email", "phone",
+        "address", "website", "summary", "photo"
+    ]:
+        if not isinstance(personal.get(field, ""), str):
+            return f"Personal {field} must be a string"
+
+    array_fields = [
+        "experience", "education", "skills",
+        "languages", "projects", "certifications"
+    ]
+
+    for field in array_fields:
+        if not isinstance(data.get(field), list):
+            return f"{field} must be an array"
+
+    entry_fields = {
+        "experience": [
+            "id", "title", "company",
+            "start", "end", "description"
+        ],
+        "education": [
+            "id", "degree", "school",
+            "start", "end", "description"
+        ],
+        "projects": [
+            "id", "title", "description"
+        ],
+        "certifications": [
+            "id", "title", "description"
+        ],
+    }
+
+    for section, fields in entry_fields.items():
+        seen_ids = set()
+
+        for item in data[section]:
+            if not isinstance(item, dict):
+                return f"{section} must contain objects"
+
+            item_id = item.get("id")
+
+            if not isinstance(item_id, str) or not item_id.strip():
+                return f"{section} entries must have a valid ID"
+
+            if item_id in seen_ids:
+                return f"{section} contains duplicate entry IDs"
+
+            seen_ids.add(item_id)
+
+            for field in fields:
+                if field in item and not isinstance(item[field], str):
+                    return f"{section}.{field} must be a string"
+
+            if section == "experience":
+                if "current" in item and not isinstance(item["current"], bool):
+                    return "Experience current status must be boolean"
+
+    for field in ["skills", "languages"]:
+        if any(not isinstance(item, str) for item in data[field]):
+            return f"{field} must contain strings"
+
+    if not isinstance(data.get("selected"), dict):
+        return "Selected sections must be an object"
+
+    for value in data["selected"].values():
+        if not isinstance(value, bool):
+            return "Selected section values must be boolean"
+
+    for field in ["hiddenExperiences", "sectionOrder"]:
+        if field in data:
+            if not isinstance(data[field], list):
+                return f"{field} must be an array"
+
+            if any(not isinstance(item, str) for item in data[field]):
+                return f"{field} must contain strings"
+
+    try:
+        encoded_data = json.dumps(
+            data,
+            ensure_ascii=False,
+            allow_nan=False
+        ).encode("utf-8")
+
+    except (TypeError, ValueError, UnicodeError, RecursionError):
+        return "Invalid CV editor data"
+
+    if len(encoded_data) > MAX_CV_DATA_BYTES:
+        return "CV editor data exceeds the 4 MB limit"
+
+    return None
+
+
 CV_SELECTION_FIELDS = [
     (
         "selected_experience_ids",
@@ -1731,6 +1854,7 @@ def get_cv_or_none(cv_id):
         FROM cvs
         WHERE cv_id = %s
         AND user_id = %s
+        AND editor_data IS NULL
         """,
         (cv_id, current_user_id())
     )
@@ -1869,6 +1993,7 @@ def list_cvs():
                include_personal_info
         FROM cvs
         WHERE user_id = %s
+        AND editor_data IS NULL
         ORDER BY cv_id
         """,
         (current_user_id(),)
@@ -1923,6 +2048,7 @@ def update_cv(cv_id):
                 FROM cvs
                 WHERE cv_id = %s
                 AND user_id = %s
+                AND editor_data IS NULL
                 FOR UPDATE
                 """,
                 (cv_id, current_user_id())
@@ -1961,6 +2087,7 @@ def update_cv(cv_id):
                     SET {", ".join(assignments)}
                     WHERE cv_id = %s
                     AND user_id = %s
+                    AND editor_data IS NULL
                     """,
                     tuple(values)
                 )
@@ -2005,6 +2132,7 @@ def delete_cv(cv_id):
         DELETE FROM cvs
         WHERE cv_id = %s
         AND user_id = %s
+        AND editor_data IS NULL
         """,
         (cv_id, current_user_id())
     )
@@ -2398,6 +2526,7 @@ def export_cv_pdf(cv_id):
         SET file_name = %s
         WHERE cv_id = %s
         AND user_id = %s
+        AND editor_data IS NULL
         """,
         (filename, cv_id, current_user_id())
     )
@@ -2408,6 +2537,18 @@ def export_cv_pdf(cv_id):
         download_name=filename,
         mimetype="application/pdf",
     )
+
+
+# CV Editor API Registration
+
+from cv_editor import register_cv_editor_routes
+
+register_cv_editor_routes(
+    app,
+    login_required,
+    current_user_id,
+    validate_editor_data,
+)
 
 
 # Run Flask Application
