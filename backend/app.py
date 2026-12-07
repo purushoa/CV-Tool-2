@@ -1,4 +1,4 @@
-import os
+﻿import os
 import json
 import smtplib
 import ssl
@@ -158,7 +158,7 @@ def public_user(user):
 EMAIL_ADDRESS = "cvtool60@gmail.com"
 EMAIL_SENDER_NAME = "CV Tool 2"
 SMTP_SERVER = "smtp.gmail.com"
-SMTP_PORT = 465
+SMTP_PORT = 587
 
 
 class EmailDeliveryError(Exception):
@@ -251,13 +251,14 @@ CV Tool 2 Team
     try:
         context = ssl.create_default_context()
 
-        with smtplib.SMTP_SSL(
+        with smtplib.SMTP(
             SMTP_SERVER,
             SMTP_PORT,
-            context=context,
+
             timeout=15
         ) as server:
 
+            server.starttls(context=context)
             server.login(EMAIL_ADDRESS, password)
             server.send_message(message)
 
@@ -1343,3 +1344,4 @@ def validate_repository_data(table, data, updating=False):
 
 def add_repository_item(table):
     pass
+
