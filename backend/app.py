@@ -16,6 +16,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from flask import Flask, g, jsonify, request, send_file, url_for
+from flask_cors import CORS
 from mysql.connector import IntegrityError
 from PIL import Image as PILImage, UnidentifiedImageError
 from reportlab.lib import colors
@@ -37,6 +38,20 @@ from db import get_db_connection, fetch_all, fetch_one, execute_query
 # Application Configuration
 
 app = Flask(__name__)
+
+CORS(
+    app,
+    resources={
+        r"/api/*": {
+            "origins": [
+                "https://cvtoolweb123.z38.web.core.windows.net",
+                "http://localhost:5173",
+            ],
+            "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            "allow_headers": ["Content-Type", "Authorization"],
+        }
+    },
+)
 
 pending_otps = {}
 password_reset_otps = {}
