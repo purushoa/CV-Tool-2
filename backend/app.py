@@ -1,4 +1,4 @@
-﻿import os
+import os
 import json
 import smtplib
 import ssl
@@ -166,15 +166,6 @@ class EmailDeliveryError(Exception):
 
 
 def send_otp_email(recipient, code, purpose):
-    password = os.environ.get(
-        "CV_EMAIL_PASSWORD", ""
-    ).replace(" ", "")
-
-    if not password:
-        raise EmailDeliveryError(
-            "Email password is not configured"
-        )
-
     message = EmailMessage()
 
     message["From"] = f"{EMAIL_SENDER_NAME} <{EMAIL_ADDRESS}>"
@@ -249,20 +240,36 @@ CV Tool 2 Team
     )
 
     try:
-        context = ssl.create_default_context()
+        import base64
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
 
-        with smtplib.SMTP(
-            SMTP_SERVER,
-            SMTP_PORT,
+        token = os.environ.get("CV_GMAIL_TOKEN", "")
 
-            timeout=15
-        ) as server:
+        if not token:
+            raise ValueError("Gmail token is not configured")
 
-            server.starttls(context=context)
-            server.login(EMAIL_ADDRESS, password)
-            server.send_message(message)
+        credentials = Credentials.from_authorized_user_info(
+            json.loads(token),
+            ["https://www.googleapis.com/auth/gmail.send"]
+        )
 
-    except (smtplib.SMTPException, OSError) as error:
+        service = build(
+            "gmail", "v1",
+            credentials=credentials,
+            cache_discovery=False
+        )
+
+        raw = base64.urlsafe_b64encode(
+            message.as_bytes()
+        ).decode("ascii")
+
+        service.users().messages().send(
+            userId="me",
+            body={"raw": raw}
+        ).execute()
+
+    except Exception as error:
         app.logger.error(
             "OTP email delivery failed: %s",
             type(error).__name__
