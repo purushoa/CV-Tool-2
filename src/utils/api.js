@@ -1,4 +1,16 @@
-const API_BASE = "/api";
+const DEFAULT_BACKEND_ORIGIN =
+  "https://cv-tool-api-a6dxewdpa6c2amhf.italynorth-01.azurewebsites.net";
+
+const rawApiUrl = (import.meta.env.VITE_API_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+
+const API_BASE = rawApiUrl
+  ? rawApiUrl.endsWith("/api")
+    ? rawApiUrl
+    : `${rawApiUrl}/api`
+  : `${DEFAULT_BACKEND_ORIGIN}/api`;
+
 const TOKEN_KEY = "cvtool_auth_token";
 
 // ==========================================
@@ -280,6 +292,7 @@ export const profilePhotoAPI = {
     });
   },
 };
+
 // ==========================================
 // REUSABLE REPOSITORY API
 // ==========================================
